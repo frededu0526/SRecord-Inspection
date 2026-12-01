@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>교차 점검 통합 관리 시스템 v3.4</title>
+  <title>교차 점검 통합 관리 시스템 v3.5</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
@@ -798,7 +798,7 @@
   <!-- 오버올 메인 인터페이스 -->
   <header>
     <div>
-      <h1>학교생활기록부 교차 점검 시스템 <span style="font-size:0.85rem; font-weight:500; color:#93c5fd;">v3.4</span></h1>
+      <h1>학교생활기록부 교차 점검 시스템 <span style="font-size:0.85rem; font-weight:500; color:#93c5fd;">v3.5</span></h1>
       <div class="status-bar">
         <span id="dbDot" class="dot"></span>
         <span id="dbStatusText">Supabase 연결 확인 중...</span>
@@ -1478,11 +1478,37 @@
       return new Date(date.getFullYear(), date.getMonth(), date.getDate() - date.getDay());
     }
 
+    // 복수 입력주체교사 문자열("김철수, 이영희" 또는 "김철수/이영희") -> 배열 변환
+    function parseTeacherList(rawStr) {
+      if (!rawStr) return [];
+      const list = String(rawStr)
+        .split(/[,/·]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+      return Array.from(new Set(list)).sort(koCollator.compare);
+    }
+
+    // 배열 또는 원본 문자열 -> 정규화된 문자열("김철수, 이영희")
+    function normalizeTeacherString(rawStr) {
+      return parseTeacherList(rawStr).join(', ');
+    }
+
+    // 해당 행의 입력주체교사 목록에 특정 교사가 포함되어 있는지 확인
+    function hasMainTeacher(row, teacherName) {
+      if (!teacherName) return false;
+      return parseTeacherList(row['입력주체교사']).includes(teacherName);
+    }
+
     function formatUniqueTeachers(rows, fieldName) {
       const set = new Set();
       for (let i = 0; i < rows.length; i++) {
         const val = rows[i][fieldName];
-        if (val) set.add(val);
+        if (!val) continue;
+        if (fieldName === '입력주체교사') {
+          parseTeacherList(val).forEach(t => set.add(t));
+        } else {
+          set.add(val);
+        }
       }
       if (set.size === 0) return '-';
       return Array.from(set).sort(koCollator.compare).join(', ');
@@ -1516,7 +1542,7 @@
       return {
         '과목명': String(r['과목명'] ?? r['과목'] ?? r['교과목'] ?? '').trim(),
         '학번': String(r['학번'] ?? '').trim(),
-        '입력주체교사': String(r['입력주체교사'] ?? r['입력주체 교사'] ?? r['입력주체교사(1검)'] ?? '').trim(),
+        '입력주체교사': normalizeTeacherString(r['입력주체교사'] ?? r['입력주체 교사'] ?? r['입력주체교사(1검)'] ?? ''),
         '1검교사': String(r['1검교사'] ?? r['1검 교사'] ?? '').trim(),
         '2검교사': String(r['2검교사'] ?? r['2검 교사'] ?? '').trim(),
         '3검교사': String(r['3검교사'] ?? r['3검 교사'] ?? '').trim()
@@ -3281,7 +3307,7 @@
       const prev = sel.value;
       const set = new Set();
       masterTable1.forEach(r => {
-        if (r['입력주체교사']) set.add(r['입력주체교사']);
+        parseTeacherList(r['입력주체교사']).forEach(t => set.add(t));
       });
       const teachers = Array.from(set).sort(koCollator.compare);
       sel.innerHTML = '<option value="">-- 교사 선택 --</option>' +
@@ -3301,7 +3327,7 @@
       const set = new Set();
       if (teacher) {
         masterTable1.forEach(r => {
-          if (r['입력주체교사'] === teacher && r['과목명']) set.add(r['과목명']);
+          if (hasMainTeacher(r, teacher) && r['과목명']) set.add(r['과목명']);
         });
       }
       const subjects = Array.from(set).sort(koCollator.compare);
@@ -3326,7 +3352,7 @@
       if (!teacher || !subject) return [];
 
       return masterTable1
-        .filter(r => r['입력주체교사'] === teacher && (subject === '전체과목' || r['과목명'] === subject))
+        .filter(r => hasMainTeacher(r, teacher) && (subject === '전체과목' || r['과목명'] === subject))
         .sort((a, b) => {
           const subCmp = koCollator.compare(a['과목명'], b['과목명']);
           return subCmp !== 0 ? subCmp : a['학번'].localeCompare(b['학번']);
@@ -3942,7 +3968,7 @@
             <input type="text" id="t4RegId${g}" placeholder="학번 (예: ${g}0101-${g}0130)" />
           </div>
           <div class="reg-row">
-            <input type="text" id="t4RegMain${g}" placeholder="입력주체교사" />
+            <input type="text" id="t4RegMain${g}" placeholder="입력주체교사 (복수 시 쉼표 구분)" />
             <button class="btn btn-outline btn-sm" onclick="t4ApplyTeacher(${g}, '입력주체교사')">반영</button>
           </div>
           <div class="reg-row">
@@ -4107,10 +4133,17 @@
         '2검교사': `t4RegC2_${grade}`,
         '3검교사': `t4RegC3_${grade}`
       };
-      const teacherName = document.getElementById(inputIdMap[roleField]).value.trim();
+      let teacherName = document.getElementById(inputIdMap[roleField]).value.trim();
       if (!teacherName) {
         alert(`${roleField} 이름을 입력해 주세요.`);
         return;
+      }
+      if (roleField === '입력주체교사') {
+        teacherName = normalizeTeacherString(teacherName);
+        if (!teacherName) {
+          alert('올바른 입력주체교사 이름을 입력해 주세요.');
+          return;
+        }
       }
 
       const rawIdRange = document.getElementById(`t4RegId${grade}`).value.trim();
@@ -4374,6 +4407,7 @@
           return;
         }
 
+        mainT = normalizeTeacherString(mainT);
         if (!subject || !mainT || !c1 || !c2 || !c3) {
           alert(`${i + 1}번째 줄에 비어 있는 과목명 또는 교사 이름이 있습니다.`);
           return;
@@ -4473,6 +4507,17 @@
       });
       if (dupRow) {
         alert(`교차 점검 원칙 위반: [${dupRow['과목명']} - ${dupRow['학번']}] 행의 1검, 2검, 3검 교사에 동일 인물이 중복 지정되었습니다.`);
+        return;
+      }
+
+      const selfCheckRow = t4DraftTable1.find(r => {
+        const mainTeachers = parseTeacherList(r['입력주체교사']);
+        return mainTeachers.includes(r['1검교사']) ||
+               mainTeachers.includes(r['2검교사']) ||
+               mainTeachers.includes(r['3검교사']);
+      });
+      if (selfCheckRow) {
+        alert(`교차 점검 원칙 위반: [${selfCheckRow['과목명']} - ${selfCheckRow['학번']}]의 입력주체교사가 검수교사(1·2·3검)로 중복 지정되었습니다.`);
         return;
       }
 
@@ -4794,7 +4839,7 @@
 
       const teacherSet = new Set();
       arc._sortedTable1.forEach(r => {
-        if (r['입력주체교사']) teacherSet.add(r['입력주체교사']);
+        parseTeacherList(r['입력주체교사']).forEach(t => teacherSet.add(t));
         if (r['1검교사']) teacherSet.add(r['1검교사']);
         if (r['2검교사']) teacherSet.add(r['2검교사']);
         if (r['3검교사']) teacherSet.add(r['3검교사']);
@@ -4868,7 +4913,7 @@
         (grade === '전체학년' || r['학번'].startsWith(grade)) &&
         (subject === '전체과목' || r['과목명'] === subject) &&
         (teacher === '전체교사' ||
-          r['입력주체교사'] === teacher ||
+          hasMainTeacher(r, teacher) ||
           r['1검교사'] === teacher ||
           r['2검교사'] === teacher ||
           r['3검교사'] === teacher)
