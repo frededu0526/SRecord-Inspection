@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>교차 점검 통합 관리 시스템 v3.5</title>
+  <title>교차 점검 통합 관리 시스템 v3.6</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
@@ -798,7 +798,7 @@
   <!-- 오버올 메인 인터페이스 -->
   <header>
     <div>
-      <h1>학교생활기록부 교차 점검 시스템 <span style="font-size:0.85rem; font-weight:500; color:#93c5fd;">v3.5</span></h1>
+      <h1>학교생활기록부 교차 점검 시스템 <span style="font-size:0.85rem; font-weight:500; color:#93c5fd;">v3.6</span></h1>
       <div class="status-bar">
         <span id="dbDot" class="dot"></span>
         <span id="dbStatusText">Supabase 연결 확인 중...</span>
@@ -913,9 +913,10 @@
           <table>
             <thead>
               <tr>
-                <th style="width: 18%;">과목명</th>
-                <th style="width: 22%;">학번</th>
-                <th style="width: 44%;">수정사항</th>
+                <th style="width: 16%;">과목명</th>
+                <th style="width: 18%;">학번</th>
+                <th style="width: 12%;">성명</th>
+                <th style="width: 38%;">수정사항</th>
                 <th style="width: 16%;">작업</th>
               </tr>
             </thead>
@@ -923,6 +924,7 @@
               <tr class="input-row">
                 <td id="t1InputSubjectDisplay" style="font-weight:700; color:var(--primary);">-</td>
                 <td><input type="text" id="t1InputStudentId" placeholder="예: 10101 또는 10101-10130" style="width:100%;" oninput="onT1DraftInputChange()" onkeydown="if(event.key==='Enter') t1ApplyInput()" /></td>
+                <td id="t1InputNamePreview" style="color:var(--muted); font-size:0.84rem;">자동표시</td>
                 <td><input type="text" id="t1InputComment" placeholder="공란 시 '이상 없음' 입력" style="width:100%;" oninput="onT1DraftInputChange()" onkeydown="if(event.key==='Enter') t1ApplyInput()" /></td>
                 <td><button class="btn btn-primary btn-sm" onclick="t1ApplyInput()">반영</button></td>
               </tr>
@@ -972,16 +974,17 @@
           <table>
             <thead id="t2TableHead">
               <tr>
-                <th style="width: 16%;">과목명</th>
-                <th style="width: 12%;">학번</th>
-                <th style="width: 16%;">1검 결과 (1검교사)</th>
-                <th style="width: 16%;">2검 결과 (2검교사)</th>
-                <th style="width: 16%;">3검 결과 (3검교사)</th>
-                <th style="width: 24%;">점검 상태</th>
+                <th style="width: 15%;">과목명</th>
+                <th style="width: 10%;">학번</th>
+                <th style="width: 10%;">성명</th>
+                <th style="width: 15%;">1검 결과 (1검교사)</th>
+                <th style="width: 15%;">2검 결과 (2검교사)</th>
+                <th style="width: 15%;">3검 결과 (3검교사)</th>
+                <th style="width: 20%;">점검 상태</th>
               </tr>
             </thead>
             <tbody id="t2TableBody">
-              <tr><td colspan="6" style="color:var(--muted); padding:24px;">교사와 과목을 선택해 주세요.</td></tr>
+              <tr><td colspan="7" style="color:var(--muted); padding:24px;">교사와 과목을 선택해 주세요.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1405,6 +1408,7 @@
 
     let supabaseClient = null;
     let masterTable1 = []; // Supabase "내부 테이블1" 전체 캐시
+    let studentNameMap = {}; // Supabase "내부 테이블4" 학번 -> 성명 매핑 캐시
 
     // 1번 탭(tab0): 점검 계획 및 공지사항 배열 (data.json 연동)
     let planData = {
@@ -1565,6 +1569,55 @@
         '학번': String(r['학번'] ?? '').trim(),
         '점검 상태': String(r['점검 상태'] ?? '점검중').trim()
       };
+    }
+
+    function normalizeTable4Row(r) {
+      return {
+        '학번': String(r['학번'] ?? '').trim(),
+        '성명': String(r['성명'] ?? r['이름'] ?? r['학생명'] ?? '').trim()
+      };
+    }
+
+    function getStudentName(studentId, customMap = null) {
+      const sid = String(studentId ?? '').trim();
+      if (!sid) return '-';
+      const map = customMap || studentNameMap;
+      return map[sid] || '-';
+    }
+
+    async function fetchAllStudentRows() {
+      if (!supabaseClient) return [];
+      const pageSize = 1000;
+      let from = 0;
+      let allData = [];
+      while (true) {
+        const { data, error } = await supabaseClient
+          .from('내부 테이블4')
+          .select('*')
+          .order('학번', { ascending: true })
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        allData = allData.concat(data);
+        if (data.length < pageSize) break;
+        from += pageSize;
+      }
+      return allData;
+    }
+
+    async function fetchStudentNames() {
+      if (!supabaseClient) return;
+      try {
+        const rawRows = await fetchAllStudentRows();
+        const nextMap = {};
+        rawRows.forEach(raw => {
+          const r = normalizeTable4Row(raw);
+          if (r['학번']) nextMap[r['학번']] = r['성명'];
+        });
+        studentNameMap = nextMap;
+      } catch (err) {
+        console.warn('내부 테이블4(학생 명단) 조회 건너뜀 또는 오류:', err.message);
+      }
     }
 
     function initSupabase() {
@@ -2305,9 +2358,11 @@
     async function fetchMasterTable1() {
       if (!supabaseClient) return;
       try {
+        await fetchStudentNames();
         const rawRows = await fetchAllRows('내부 테이블1');
         masterTable1 = rawRows.map(normalizeTable1Row);
-        document.getElementById('dbStatusText').textContent = `Supabase 연결됨 (기초자료 ${masterTable1.length}건)`;
+        const nameCount = Object.keys(studentNameMap).length;
+        document.getElementById('dbStatusText').textContent = `Supabase 연결됨 (기초자료 ${masterTable1.length}건 / 학생명단 ${nameCount}명)`;
         populateTab1Teachers();
         populateTab2Teachers();
         populateTab3Subjects();
@@ -2362,7 +2417,28 @@
       refreshT1SubjectOptionLabels();
     }
 
+    function updateT1InputNamePreview() {
+      const previewEl = document.getElementById('t1InputNamePreview');
+      if (!previewEl) return;
+      const rawId = document.getElementById('t1InputStudentId').value.trim();
+      if (/^\d{5}$/.test(rawId)) {
+        const nm = getStudentName(rawId);
+        previewEl.textContent = nm;
+        previewEl.style.color = nm !== '-' ? 'var(--text)' : 'var(--muted)';
+        previewEl.style.fontWeight = nm !== '-' ? '600' : '400';
+      } else if (rawId) {
+        previewEl.textContent = '다중/범위';
+        previewEl.style.color = 'var(--muted)';
+        previewEl.style.fontWeight = '400';
+      } else {
+        previewEl.textContent = '자동표시';
+        previewEl.style.color = 'var(--muted)';
+        previewEl.style.fontWeight = '400';
+      }
+    }
+
     function onT1DraftInputChange() {
+      updateT1InputNamePreview();
       if (!t1ActiveTeacher || !t1ActiveSubject) return;
       const draftStudentId = document.getElementById('t1InputStudentId').value;
       const draftComment = document.getElementById('t1InputComment').value;
@@ -2672,13 +2748,16 @@
       const inputRow = tbody.querySelector('.input-row');
       tbody.innerHTML = '';
       tbody.appendChild(inputRow);
+      updateT1InputNamePreview();
 
       t1Entries.forEach(item => {
         const tr = document.createElement('tr');
         const isOk = item['수정사항'] === '이상 없음';
+        const studentName = getStudentName(item['학번']);
         tr.innerHTML = `
           <td>${escapeHtml(item['과목명'])}</td>
           <td style="font-weight:600;">${escapeHtml(item['학번'])}</td>
+          <td style="font-weight:600;">${escapeHtml(studentName)}</td>
           <td style="text-align:left; color:${isOk ? 'var(--success)' : 'var(--warning)'}; font-weight:${isOk ? '500' : '600'};">
             ${escapeHtml(item['수정사항'])}
           </td>
@@ -3250,6 +3329,10 @@
           getFilterValue: r => r['학번'] || '',
           getSortValue: r => r['학번'] || ''
         },
+        studentName: {
+          getFilterValue: r => getStudentName(r['학번']),
+          getSortValue: r => getStudentName(r['학번'])
+        },
         c1: {
           getFilterValue: r => {
             const t2Row = t2Table2Cache[`${r['과목명']}||${r['학번']}`] || {};
@@ -3371,15 +3454,16 @@
         t2LastRenderedRows = [];
         document.getElementById('t2TableHead').innerHTML = `
           <tr>
-            <th style="width: 16%;">과목명</th>
-            <th style="width: 12%;">학번</th>
-            <th style="width: 16%;">1검 결과 (1검교사)</th>
-            <th style="width: 16%;">2검 결과 (2검교사)</th>
-            <th style="width: 16%;">3검 결과 (3검교사)</th>
-            <th style="width: 24%;">점검 상태</th>
+            <th style="width: 15%;">과목명</th>
+            <th style="width: 10%;">학번</th>
+            <th style="width: 10%;">성명</th>
+            <th style="width: 15%;">1검 결과 (1검교사)</th>
+            <th style="width: 15%;">2검 결과 (2검교사)</th>
+            <th style="width: 15%;">3검 결과 (3검교사)</th>
+            <th style="width: 20%;">점검 상태</th>
           </tr>
         `;
-        tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted); padding:24px;">교사와 과목을 선택해 주세요.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" style="color:var(--muted); padding:24px;">교사와 과목을 선택해 주세요.</td></tr>';
         document.getElementById('t2CountInfo').textContent = '';
         document.getElementById('t2FilterBadgeWrap').innerHTML = '';
         return;
@@ -3431,8 +3515,10 @@
       return `<button type="button" class="badge badge-edit" onclick="showCommentPopup('${escapeHtml(subject)}', '${escapeHtml(studentId)}', '${escapeHtml(roleLabel)}', '${escapeHtml(value)}')">수정 의견 있음</button>`;
     }
 
-    function showCommentPopup(subject, studentId, roleLabel, commentText) {
-      document.getElementById('commentModalTitle').textContent = `[${subject}] ${studentId} - ${roleLabel} 수정 의견`;
+    function showCommentPopup(subject, studentId, roleLabel, commentText, customName = null) {
+      const nm = customName !== null ? customName : getStudentName(studentId);
+      const nameTag = nm && nm !== '-' ? ` (${nm})` : '';
+      document.getElementById('commentModalTitle').textContent = `[${subject}] ${studentId}${nameTag} - ${roleLabel} 수정 의견`;
       document.getElementById('commentModalBody').textContent = commentText;
       document.getElementById('commentModal').classList.add('show');
     }
@@ -3444,12 +3530,13 @@
 
       thead.innerHTML = `
         <tr>
-          ${buildExcelHeaderCell('t2', 'subject', '과목명', 'width: 16%;')}
-          ${buildExcelHeaderCell('t2', 'studentId', '학번', 'width: 12%;')}
-          ${buildExcelHeaderCell('t2', 'c1', '1검 결과 (1검교사)', 'width: 16%;')}
-          ${buildExcelHeaderCell('t2', 'c2', '2검 결과 (2검교사)', 'width: 16%;')}
-          ${buildExcelHeaderCell('t2', 'c3', '3검 결과 (3검교사)', 'width: 16%;')}
-          ${buildExcelHeaderCell('t2', 'status', '점검 상태', 'width: 24%;')}
+          ${buildExcelHeaderCell('t2', 'subject', '과목명', 'width: 15%;')}
+          ${buildExcelHeaderCell('t2', 'studentId', '학번', 'width: 10%;')}
+          ${buildExcelHeaderCell('t2', 'studentName', '성명', 'width: 10%;')}
+          ${buildExcelHeaderCell('t2', 'c1', '1검 결과 (1검교사)', 'width: 15%;')}
+          ${buildExcelHeaderCell('t2', 'c2', '2검 결과 (2검교사)', 'width: 15%;')}
+          ${buildExcelHeaderCell('t2', 'c3', '3검 결과 (3검교사)', 'width: 15%;')}
+          ${buildExcelHeaderCell('t2', 'status', '점검 상태', 'width: 20%;')}
         </tr>
       `;
 
@@ -3467,12 +3554,12 @@
         : '';
 
       if (allRows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted); padding:24px;">해당하는 학생 데이터가 없습니다.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" style="color:var(--muted); padding:24px;">해당하는 학생 데이터가 없습니다.</td></tr>';
         return;
       }
 
       if (filteredRows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted); padding:24px;">필터 조건에 일치하는 학생이 없습니다.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" style="color:var(--muted); padding:24px;">필터 조건에 일치하는 학생이 없습니다.</td></tr>';
         return;
       }
 
@@ -3483,11 +3570,13 @@
         const c1Name = r['1검교사'] || '-';
         const c2Name = r['2검교사'] || '-';
         const c3Name = r['3검교사'] || '-';
+        const studentName = getStudentName(r['학번']);
 
         return `
           <tr>
             <td>${escapeHtml(r['과목명'])}</td>
             <td style="font-weight:600;">${escapeHtml(r['학번'])}</td>
+            <td style="font-weight:600;">${escapeHtml(studentName)}</td>
             <td>
               <div class="teacher-sub">${escapeHtml(c1Name)}</div>
               ${renderResultBadge(r['과목명'], r['학번'], `1검(${c1Name})`, t2Row['1검 결과'])}
@@ -3640,6 +3729,10 @@
         studentId: {
           getFilterValue: item => item['학번'],
           getSortValue: item => item['학번']
+        },
+        studentName: {
+          getFilterValue: item => item.studentName,
+          getSortValue: item => item.studentName
         },
         mainTeacher: {
           getFilterValue: item => item.mainTeacher,
@@ -3816,6 +3909,7 @@
         return {
           '과목명': r['과목명'],
           '학번': r['학번'],
+          studentName: getStudentName(r['학번']),
           mainTeacher: r['입력주체교사'] || '-',
           c1Name: r['1검교사'] || '-',
           c2Name: r['2검교사'] || '-',
@@ -3895,12 +3989,13 @@
       const isAllSubjects = t3CachedIsAllSubjects;
       const fullHead = document.getElementById('t3FullHead');
       const fullBody = document.getElementById('t3FullBody');
-      const colSpan = isAllSubjects ? 7 : 6;
+      const colSpan = isAllSubjects ? 8 : 7;
 
       fullHead.innerHTML = `
         <tr>
           ${isAllSubjects ? buildExcelHeaderCell('t3_full', 'subject', '과목명') : ''}
           ${buildExcelHeaderCell('t3_full', 'studentId', '학번')}
+          ${buildExcelHeaderCell('t3_full', 'studentName', '성명')}
           ${buildExcelHeaderCell('t3_full', 'mainTeacher', '입력주체교사')}
           ${buildExcelHeaderCell('t3_full', 'c1', '1검 결과 (1검교사)')}
           ${buildExcelHeaderCell('t3_full', 'c2', '2검 결과 (2검교사)')}
@@ -3934,6 +4029,7 @@
           <tr>
             ${isAllSubjects ? `<td>${escapeHtml(item['과목명'])}</td>` : ''}
             <td style="font-weight:600;">${escapeHtml(item['학번'])}</td>
+            <td style="font-weight:600;">${escapeHtml(item.studentName)}</td>
             <td style="font-weight:600;">${escapeHtml(item.mainTeacher)}</td>
             <td>
               <div class="teacher-sub">${escapeHtml(item.c1Name)}</div>
@@ -4561,6 +4657,7 @@
       const t1 = Array.isArray(rawEntry?.table1) ? rawEntry.table1.map(normalizeTable1Row) : [];
       const t2 = Array.isArray(rawEntry?.table2) ? rawEntry.table2.map(normalizeTable2Row) : [];
       const t3 = Array.isArray(rawEntry?.table3) ? rawEntry.table3.map(normalizeTable3Row) : [];
+      const t4 = Array.isArray(rawEntry?.table4) ? rawEntry.table4.map(normalizeTable4Row) : [];
 
       return {
         id: String(rawEntry?.id ?? `arc_${Date.now()}_${idx}`),
@@ -4570,11 +4667,13 @@
         counts: {
           t1: t1.length,
           t2: t2.length,
-          t3: t3.length
+          t3: t3.length,
+          t4: t4.length
         },
         table1: t1,
         table2: t2,
-        table3: t3
+        table3: t3,
+        table4: t4
       };
     }
 
@@ -4598,9 +4697,18 @@
         t3Map.set(`${r['과목명']}||${r['학번']}`, r);
       }
 
+      const nameMap = {};
+      if (Array.isArray(arc.table4)) {
+        for (let i = 0; i < arc.table4.length; i++) {
+          const r = arc.table4[i];
+          if (r['학번']) nameMap[r['학번']] = r['성명'];
+        }
+      }
+
       arc._sortedTable1 = sortedT1;
       arc._t2Map = t2Map;
       arc._t3Map = t3Map;
+      arc._nameMap = nameMap;
       arc._indexed = true;
     }
 
@@ -4660,7 +4768,8 @@
           counts: a.counts,
           table1: a.table1,
           table2: a.table2,
-          table3: a.table3
+          table3: a.table3,
+          table4: a.table4 || []
         }))
       };
 
@@ -4705,15 +4814,17 @@
       }
 
       try {
-        const [raw1, raw2, raw3] = await Promise.all([
+        const [raw1, raw2, raw3, raw4] = await Promise.all([
           fetchAllRows('내부 테이블1'),
           fetchAllRows('내부 테이블2'),
-          fetchAllRows('내부 테이블3')
+          fetchAllRows('내부 테이블3'),
+          fetchAllStudentRows().catch(() => [])
         ]);
 
         const t1 = raw1.map(normalizeTable1Row);
         const t2 = raw2.map(normalizeTable2Row);
         const t3 = raw3.map(normalizeTable3Row);
+        const t4 = raw4.map(normalizeTable4Row);
 
         if (t1.length === 0 && t2.length === 0 && t3.length === 0) {
           alert('현재 Supabase DB에 아카이브할 데이터가 없습니다.');
@@ -4736,11 +4847,13 @@
           counts: {
             t1: t1.length,
             t2: t2.length,
-            t3: t3.length
+            t3: t3.length,
+            t4: t4.length
           },
           table1: t1,
           table2: t2,
-          table3: t3
+          table3: t3,
+          table4: t4
         };
 
         archiveData.archives.unshift(newEntry);
@@ -5038,6 +5151,7 @@
         <tr>
           <th>과목명</th>
           <th>학번</th>
+          <th>성명</th>
           <th>입력주체교사</th>
           <th>1검 결과 (1검교사)</th>
           <th>2검 결과 (2검교사)</th>
@@ -5048,7 +5162,7 @@
 
       const totalCount = arcFilteredRows.length;
       if (totalCount === 0) {
-        fullBody.innerHTML = '<tr><td colspan="7" style="color:var(--muted); padding:24px;">조건에 해당하는 아카이브 기록이 없습니다.</td></tr>';
+        fullBody.innerHTML = '<tr><td colspan="8" style="color:var(--muted); padding:24px;">조건에 해당하는 아카이브 기록이 없습니다.</td></tr>';
         pagBar.style.display = 'none';
         return;
       }
@@ -5088,6 +5202,7 @@
 
       const t2Map = arc._t2Map;
       const t3Map = arc._t3Map;
+      const arcNameMap = (arc._nameMap && Object.keys(arc._nameMap).length > 0) ? arc._nameMap : studentNameMap;
 
       fullBody.innerHTML = sliceRows.map(r => {
         const key = `${r['과목명']}||${r['학번']}`;
@@ -5100,11 +5215,13 @@
         const c1Name = r['1검교사'] || '-';
         const c2Name = r['2검교사'] || '-';
         const c3Name = r['3검교사'] || '-';
+        const studentName = getStudentName(r['학번'], arcNameMap);
 
         return `
           <tr>
             <td>${escapeHtml(r['과목명'])}</td>
             <td style="font-weight:600;">${escapeHtml(r['학번'])}</td>
+            <td style="font-weight:600;">${escapeHtml(studentName)}</td>
             <td style="font-weight:600;">${escapeHtml(r['입력주체교사'] || '-')}</td>
             <td>
               <div class="teacher-sub">${escapeHtml(c1Name)}</div>
