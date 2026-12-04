@@ -4510,17 +4510,6 @@
         return;
       }
 
-      const selfCheckRow = t4DraftTable1.find(r => {
-        const mainTeachers = parseTeacherList(r['입력주체교사']);
-        return mainTeachers.includes(r['1검교사']) ||
-               mainTeachers.includes(r['2검교사']) ||
-               mainTeachers.includes(r['3검교사']);
-      });
-      if (selfCheckRow) {
-        alert(`교차 점검 원칙 위반: [${selfCheckRow['과목명']} - ${selfCheckRow['학번']}]의 입력주체교사가 검수교사(1·2·3검)로 중복 지정되었습니다.`);
-        return;
-      }
-
       if (!t4ClassCount) {
         alert('메인 인터페이스에서 학급 개수를 먼저 입력 후 확정해 주세요.');
         return;
