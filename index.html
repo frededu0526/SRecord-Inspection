@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>교차 점검 통합 관리 시스템 v3.7</title>
+  <title>교차 점검 통합 관리 시스템 v3.8</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
@@ -799,7 +799,7 @@
   <!-- 오버올 메인 인터페이스 -->
   <header>
     <div>
-      <h1>학교생활기록부 교차 점검 시스템 <span style="font-size:0.85rem; font-weight:500; color:#93c5fd;">v3.7</span></h1>
+      <h1>학교생활기록부 교차 점검 시스템 <span style="font-size:0.85rem; font-weight:500; color:#93c5fd;">v3.8</span></h1>
       <div class="status-bar">
         <span id="dbDot" class="dot"></span>
         <span id="dbStatusText">Supabase 연결 확인 중...</span>
@@ -3528,15 +3528,25 @@
       renderT2Table(targetRows);
     }
 
-    function renderResultBadge(subject, studentId, roleLabel, value) {
-      if (value === null || value === undefined) {
-        return `<span class="badge badge-none">미제출</span>`;
-      }
-      if (value === '이상 없음') {
-        return `<span class="badge badge-ok">이상 없음</span>`;
-      }
-      return `<button type="button" class="badge badge-edit" onclick="showCommentPopup('${escapeHtml(subject)}', '${escapeHtml(studentId)}', '${escapeHtml(roleLabel)}', '${escapeHtml(value)}')">수정 의견 있음</button>`;
-    }
+    const commentPopupStore = [];
+
+function renderResultBadge(subject, studentId, roleLabel, value) {
+  if (value === null || value === undefined) {
+    return `<span class="badge badge-none">미제출</span>`;
+  }
+  if (value === '이상 없음') {
+    return `<span class="badge badge-ok">이상 없음</span>`;
+  }
+  const idx = commentPopupStore.length;
+  commentPopupStore.push({ subject, studentId, roleLabel, value });
+  return `<button type="button" class="badge badge-edit" onclick="openStoredCommentPopup(${idx})">수정 의견 있음</button>`;
+}
+
+function openStoredCommentPopup(idx) {
+  const item = commentPopupStore[idx];
+  if (!item) return;
+  showCommentPopup(item.subject, item.studentId, item.roleLabel, item.value);
+}
 
     function showCommentPopup(subject, studentId, roleLabel, commentText, customName = null) {
       const nm = customName !== null ? customName : getStudentName(studentId);
