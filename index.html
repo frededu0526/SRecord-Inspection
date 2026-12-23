@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>교차 점검 통합 관리 시스템 v3.8</title>
+  <title>교차 점검 통합 관리 시스템 v3.9</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
@@ -799,7 +799,7 @@
   <!-- 오버올 메인 인터페이스 -->
   <header>
     <div>
-      <h1>학교생활기록부 교차 점검 시스템 <span style="font-size:0.85rem; font-weight:500; color:#93c5fd;">v3.8</span></h1>
+      <h1>학교생활기록부 교차 점검 시스템 <span style="font-size:0.85rem; font-weight:500; color:#93c5fd;">v3.9</span></h1>
       <div class="status-bar">
         <span id="dbDot" class="dot"></span>
         <span id="dbStatusText">Supabase 연결 확인 중...</span>
@@ -926,7 +926,7 @@
                 <td id="t1InputSubjectDisplay" style="font-weight:700; color:var(--primary);">-</td>
                 <td><input type="text" id="t1InputStudentId" placeholder="예: 10101 또는 10101-10130" style="width:100%;" oninput="onT1DraftInputChange()" onkeydown="if(event.key==='Enter') t1ApplyInput()" /></td>
                 <td id="t1InputNamePreview" style="color:var(--muted); font-size:0.84rem;">자동표시</td>
-                <td><input type="text" id="t1InputComment" placeholder="공란 시 '이상 없음' 입력" style="width:100%;" oninput="onT1DraftInputChange()" onkeydown="if(event.key==='Enter') t1ApplyInput()" /></td>
+                <td><textarea id="t1InputComment" rows="2" placeholder="공란 시 '이상 없음' 입력 (Shift+Enter: 줄바꿈, Enter: 반영)" style="width:100%; padding:8px 12px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:0.9rem; line-height:1.45; resize:vertical;" oninput="onT1DraftInputChange()" onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); t1ApplyInput(); }"></textarea></td>
                 <td><button class="btn btn-primary btn-sm" onclick="t1ApplyInput()">반영</button></td>
               </tr>
             </tbody>
@@ -1423,8 +1423,8 @@
     /*************************************************************************
      * 0. Supabase 초기화 및 전체 데이터 페이지네이션 유틸
      *************************************************************************/
-    const DEFAULT_SUPABASE_URL = "";
-    const DEFAULT_SUPABASE_KEY = "";
+    const DEFAULT_SUPABASE_URL = "https://bhlthtsihboyfjwezphg.supabase.co";
+    const DEFAULT_SUPABASE_KEY = "sb_publishable__uHDuYGqxnvLBPQXGxrEyA_oLxGDlmf";
     const koCollator = new Intl.Collator('ko');
 
     let supabaseClient = null;
@@ -2781,7 +2781,7 @@
           <td>${escapeHtml(item['과목명'])}</td>
           <td style="font-weight:600;">${escapeHtml(item['학번'])}</td>
           <td style="font-weight:600;">${escapeHtml(studentName)}</td>
-          <td style="text-align:left; color:${isOk ? 'var(--success)' : 'var(--warning)'}; font-weight:${isOk ? '500' : '600'};">
+          <td style="text-align:left; white-space:pre-wrap; word-break:break-word; color:${isOk ? 'var(--success)' : 'var(--warning)'}; font-weight:${isOk ? '500' : '600'};">
             ${escapeHtml(item['수정사항'])}
           </td>
           <td>
