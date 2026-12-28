@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>교차 점검 통합 관리 시스템 v3.91</title>
+  <title>교차 점검 통합 관리 시스템 v3.92</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
@@ -837,7 +837,7 @@
   <!-- 오버올 메인 인터페이스 -->
   <header>
     <div>
-      <h1>학교생활기록부 교차 점검 시스템 <span style="font-size:0.85rem; font-weight:500; color:#93c5fd;">v3.91</span></h1>
+      <h1>학교생활기록부 교차 점검 시스템 <span style="font-size:0.85rem; font-weight:500; color:#93c5fd;">v3.92</span></h1>
       <div class="status-bar">
         <span id="dbDot" class="dot"></span>
         <span id="dbStatusText">Supabase 연결 확인 중...</span>
@@ -939,7 +939,7 @@
           </div>
           <button class="btn btn-outline" onclick="t1BatchFillRemaining()">나머지 학생 일괄 입력 (이상 없음)</button>
           <button class="btn btn-warning" onclick="t1LoadFromSupabase()">불러오기 (DB)</button>
-          <button class="btn btn-primary" onclick="t1SubmitToSupabase()">제출 (DB 저장)</button>
+          
         </div>
       </div>
 
@@ -1000,7 +1000,10 @@
       <div class="card">
         <div class="card-title">
           <span>입력주체교사 및 과목 선택</span>
-          <span class="help-text">'수정 의견 있음'을 클릭하면 상세 수정사항을 확인할 수 있습니다.</span>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span id="t2SyncStatusBadge"></span>
+            <span class="help-text" style="margin-top:0;">'수정 의견 있음'을 클릭하면 상세 수정사항을 확인할 수 있습니다. (변경 즉시 DB 자동 저장)</span>
+          </div>
         </div>
         <div class="control-bar">
           <div class="form-group">
@@ -1017,7 +1020,7 @@
           </div>
           <button class="btn btn-success" onclick="t2BatchComplete()">일괄 수정 완료</button>
           <button class="btn btn-warning" onclick="t2LoadFromSupabase()">불러오기 (DB)</button>
-          <button class="btn btn-primary" onclick="t2SubmitToSupabase()">결과 제출 (DB 저장)</button>
+          
         </div>
       </div>
 
@@ -1762,8 +1765,8 @@
         hasHeader: true,
         rows: [
           ['구분', '대상 교사', '주요 안내 사항'],
-          ['1·2·3검 입력', '점검교사', '2번 탭에서 교사·과목 선택 후 점검 결과 입력 및 [제출 (DB 저장)] 클릭'],
-          ['확인 및 수정', '입력주체교사', '3번 탭에서 수정 의견 확인·반영 후 점검 상태 변경 및 [결과 제출] 클릭']
+          ['1·2·3검 입력', '점검교사', '2번 탭에서 교사·과목 선택 후 점검 결과 입력 시 즉시 DB 자동 저장'],
+          ['확인 및 수정', '입력주체교사', '3번 탭에서 수정 의견 확인·반영 후 점검 상태 변경 시 즉시 DB 자동 저장']
         ],
         images: []
       };
@@ -2533,7 +2536,7 @@
       updateT1StatusBadge();
     }
 
-    function updateT1StatusBadge() {
+    function updateT1StatusBadge(customMode = null) {
       const badgeEl = document.getElementById('t1SyncStatusBadge');
       if (!badgeEl) return;
       if (!t1ActiveTeacher || !t1ActiveSubject) {
@@ -2541,14 +2544,41 @@
         return;
       }
 
+      if (customMode === 'saving') {
+        badgeEl.innerHTML = '<span class="badge badge-edit" style="cursor:default;">DB 저장 중...</span>';
+        return;
+      }
+      if (customMode === 'error') {
+        badgeEl.innerHTML = '<span class="badge" style="background:#fee2e2; color:#dc2626; border:1px solid #ef4444;">DB 저장 실패</span>';
+        return;
+      }
+      if (customMode === 'saved') {
+        badgeEl.innerHTML = '<span class="badge badge-ok">실시간 DB 저장됨</span>';
+        return;
+      }
+
       if (t1SyncState === 'submitted') {
-        badgeEl.innerHTML = '<span class="badge badge-ok">DB 제출 완료</span>';
+        badgeEl.innerHTML = '<span class="badge badge-ok">전체 DB 저장 완료</span>';
       } else if (t1SyncState === 'partial') {
-        badgeEl.innerHTML = '<span class="badge badge-done">일부 DB 저장됨 (미점검 잔여)</span>';
+        badgeEl.innerHTML = '<span class="badge badge-done">실시간 저장됨 (미점검 잔여)</span>';
       } else if (t1SyncState === 'draft') {
-        badgeEl.innerHTML = '<span class="badge badge-edit" style="cursor:default;">로컬 임시저장됨 (DB 미제출)</span>';
+        badgeEl.innerHTML = '<span class="badge badge-edit" style="cursor:default;">입력 중 (반영 시 DB 자동 저장)</span>';
       } else {
         badgeEl.innerHTML = '<span class="badge badge-none">작성 전</span>';
+      }
+    }
+
+    function updateT2StatusBadge(mode = 'idle') {
+      const badgeEl = document.getElementById('t2SyncStatusBadge');
+      if (!badgeEl) return;
+      if (mode === 'saving') {
+        badgeEl.innerHTML = '<span class="badge badge-edit" style="cursor:default;">DB 저장 중...</span>';
+      } else if (mode === 'saved') {
+        badgeEl.innerHTML = '<span class="badge badge-ok">실시간 DB 저장됨</span>';
+      } else if (mode === 'error') {
+        badgeEl.innerHTML = '<span class="badge" style="background:#fee2e2; color:#dc2626; border:1px solid #ef4444;">DB 저장 실패</span>';
+      } else {
+        badgeEl.innerHTML = '';
       }
     }
 
@@ -2678,6 +2708,87 @@
       );
     }
 
+    function getT1RoleByStudentId(teacher, subject) {
+      const assignedRows = getT1AssignedRows(teacher, subject);
+      const roleByStudentId = {};
+      assignedRows.forEach(r => {
+        const sid = String(r['학번']).trim();
+        if (r['1검교사'] === teacher) roleByStudentId[sid] = '1검 결과';
+        else if (r['2검교사'] === teacher) roleByStudentId[sid] = '2검 결과';
+        else if (r['3검교사'] === teacher) roleByStudentId[sid] = '3검 결과';
+      });
+      return { assignedRows, roleByStudentId };
+    }
+
+    async function t1SyncEntriesToSupabase(teacher, subject, entriesToUpsert) {
+      if (!supabaseClient || !entriesToUpsert || entriesToUpsert.length === 0) return;
+      const { assignedRows, roleByStudentId } = getT1RoleByStudentId(teacher, subject);
+      const upsertGroups = { '1검 결과': [], '2검 결과': [], '3검 결과': [] };
+
+      entriesToUpsert.forEach(entry => {
+        const sid = String(entry['학번']).trim();
+        const col = roleByStudentId[sid];
+        if (col) {
+          upsertGroups[col].push({
+            '과목명': subject,
+            '학번': sid,
+            [col]: entry['수정사항']
+          });
+        }
+      });
+
+      updateT1StatusBadge('saving');
+      try {
+        for (const col of Object.keys(upsertGroups)) {
+          if (upsertGroups[col].length > 0) {
+            const { error } = await supabaseClient
+              .from('내부 테이블2')
+              .upsert(upsertGroups[col], { onConflict: '과목명,학번' });
+            if (error) throw error;
+          }
+        }
+        const enteredIds = new Set(t1Entries.map(e => String(e['학번']).trim()));
+        const missingCount = assignedRows.filter(r => !enteredIds.has(String(r['학번']).trim())).length;
+        t1SyncState = (missingCount === 0) ? 'submitted' : 'partial';
+        saveT1Local();
+        updateT1StatusBadge('saved');
+      } catch (err) {
+        console.error('2번 탭 즉시 저장 오류:', err);
+        updateT1StatusBadge('error');
+        alert('DB 자동 저장 중 오류가 발생했습니다: ' + err.message);
+      }
+    }
+
+    async function t1DeleteEntryFromSupabase(teacher, subject, studentId) {
+      if (!supabaseClient) return;
+      const { assignedRows, roleByStudentId } = getT1RoleByStudentId(teacher, subject);
+      const sid = String(studentId).trim();
+      const col = roleByStudentId[sid];
+      if (!col) return;
+
+      updateT1StatusBadge('saving');
+      try {
+        const { error } = await supabaseClient
+          .from('내부 테이블2')
+          .upsert([{
+            '과목명': subject,
+            '학번': sid,
+            [col]: null
+          }], { onConflict: '과목명,학번' });
+        if (error) throw error;
+
+        const enteredIds = new Set(t1Entries.map(e => String(e['학번']).trim()));
+        const missingCount = assignedRows.filter(r => !enteredIds.has(String(r['학번']).trim())).length;
+        t1SyncState = t1Entries.length === 0 ? 'empty' : (missingCount === 0 ? 'submitted' : 'partial');
+        saveT1Local();
+        updateT1StatusBadge('saved');
+      } catch (err) {
+        console.error('2번 탭 삭제 DB 반영 오류:', err);
+        updateT1StatusBadge('error');
+        alert('DB 삭제 반영 중 오류가 발생했습니다: ' + err.message);
+      }
+    }
+
     function expandT1StudentInput(rawStr, assignedIdSet) {
       const tokens = rawStr.split(',').map(s => s.trim()).filter(Boolean);
       const matched = new Set();
@@ -2751,13 +2862,13 @@
       document.getElementById('t1InputStudentId').value = '';
       document.getElementById('t1InputComment').value = '';
 
-      t1SyncState = 'draft';
       saveT1Local();
       renderT1Table();
-      updateT1StatusBadge();
+      const entriesToSave = matched.map(id => ({ '과목명': subject, '학번': id, '수정사항': comment }));
+      t1SyncEntriesToSupabase(teacher, subject, entriesToSave);
 
       if (!silent && unmatched.length > 0) {
-        alert(`배정된 학번 ${matched.length}건이 반영되었습니다.\n(미배정 또는 형식 오류 제외: ${unmatched.join(', ')})`);
+        alert(`배정된 학번 ${matched.length}건이 반영 및 DB 저장되었습니다.\n(미배정 또는 형식 오류 제외: ${unmatched.join(', ')})`);
       }
       return true;
     }
@@ -2778,14 +2889,17 @@
       const existingSet = new Set(t1Entries.map(e => String(e['학번']).trim()));
       let addedCount = 0;
 
+      const addedEntries = [];
       assignedRows.forEach(r => {
         const sid = String(r['학번']).trim();
         if (!existingSet.has(sid)) {
-          t1Entries.push({
+          const newEntry = {
             '과목명': subject,
             '학번': sid,
             '수정사항': '이상 없음'
-          });
+          };
+          t1Entries.push(newEntry);
+          addedEntries.push(newEntry);
           existingSet.add(sid);
           addedCount++;
         }
@@ -2797,11 +2911,10 @@
       }
 
       t1Entries.sort((a, b) => a['학번'].localeCompare(b['학번']));
-      t1SyncState = 'draft';
       saveT1Local();
       renderT1Table();
-      updateT1StatusBadge();
-      alert(`기존 입력된 ${t1Entries.length - addedCount}명은 유지하고, 나머지 ${addedCount}명의 학생을 '이상 없음'으로 일괄 입력했습니다.`);
+      t1SyncEntriesToSupabase(teacher, subject, addedEntries);
+      alert(`기존 입력된 ${t1Entries.length - addedCount}명은 유지하고, 나머지 ${addedCount}명의 학생을 '이상 없음'으로 일괄 입력 및 DB 저장했습니다.`);
     }
 
     function t1EditRow(studentId) {
@@ -2825,11 +2938,14 @@
 
     function t1DeleteRow(studentId) {
       const sid = String(studentId).trim();
+      const teacher = document.getElementById('t1TeacherSelect').value;
+      const subject = document.getElementById('t1SubjectSelect').value;
       t1Entries = t1Entries.filter(e => String(e['학번']).trim() !== sid);
-      t1SyncState = 'draft';
       saveT1Local();
       renderT1Table();
-      updateT1StatusBadge();
+      if (teacher && subject) {
+        t1DeleteEntryFromSupabase(teacher, subject, sid);
+      }
     }
 
     function renderT1Table() {
@@ -3733,15 +3849,42 @@ function openStoredCommentPopup(idx) {
       }).join('');
     }
 
-    function onT2RowStatusChange(key, value) {
+    async function onT2RowStatusChange(key, value) {
       const teacher = document.getElementById('t2TeacherSelect').value;
+      const prevValue = t2StatusMap[key] || '점검중';
       t2StatusMap[key] = value;
       if (teacher) {
         localStorage.setItem(`tab2_${teacher}`, JSON.stringify(t2StatusMap));
       }
+
+      if (!supabaseClient) return;
+      const [subject, studentId] = key.split('||');
+      if (!subject || !studentId) return;
+
+      updateT2StatusBadge('saving');
+      try {
+        const { error } = await supabaseClient
+          .from('내부 테이블3')
+          .upsert([{
+            '과목명': subject,
+            '학번': studentId,
+            '점검 상태': value
+          }], { onConflict: '과목명,학번' });
+        if (error) throw error;
+        updateT2StatusBadge('saved');
+      } catch (err) {
+        console.error('3번 탭 즉시 저장 오류:', err);
+        t2StatusMap[key] = prevValue;
+        if (teacher) {
+          localStorage.setItem(`tab2_${teacher}`, JSON.stringify(t2StatusMap));
+        }
+        renderT2Table();
+        updateT2StatusBadge('error');
+        alert('DB 자동 저장 중 오류가 발생했습니다: ' + err.message);
+      }
     }
 
-    function t2BatchComplete() {
+    async function t2BatchComplete() {
       const teacher = document.getElementById('t2TeacherSelect').value;
       const allRows = getT2TargetRows();
       const targetRows = t2LastRenderedRows.length > 0 ? t2LastRenderedRows : allRows;
@@ -3754,7 +3897,31 @@ function openStoredCommentPopup(idx) {
       });
       localStorage.setItem(`tab2_${teacher}`, JSON.stringify(t2StatusMap));
       renderT2Table(allRows);
-      alert(`현재 화면에 표시된 ${targetRows.length}건이 '이상 없음/수정 완료'로 일괄 변경되었습니다.`);
+
+      if (!supabaseClient) {
+        alert(`현재 화면에 표시된 ${targetRows.length}건이 로컬에 '이상 없음/수정 완료'로 변경되었습니다. (DB 미연결)`);
+        return;
+      }
+
+      const payload = targetRows.map(r => ({
+        '과목명': r['과목명'],
+        '학번': r['학번'],
+        '점검 상태': '이상 없음/수정 완료'
+      }));
+
+      updateT2StatusBadge('saving');
+      try {
+        const { error } = await supabaseClient
+          .from('내부 테이블3')
+          .upsert(payload, { onConflict: '과목명,학번' });
+        if (error) throw error;
+        updateT2StatusBadge('saved');
+        alert(`현재 화면에 표시된 ${targetRows.length}건이 '이상 없음/수정 완료'로 일괄 변경 및 DB 저장되었습니다.`);
+      } catch (err) {
+        console.error('3번 탭 일괄 저장 오류:', err);
+        updateT2StatusBadge('error');
+        alert('일괄 변경 DB 저장 중 오류가 발생했습니다: ' + err.message);
+      }
     }
 
     async function t2SubmitToSupabase() {
