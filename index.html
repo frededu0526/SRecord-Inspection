@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>교차 점검 통합 관리 시스템 v3.92</title>
+  <title>교차 점검 통합 관리 시스템 v3.93</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
@@ -837,7 +837,7 @@
   <!-- 오버올 메인 인터페이스 -->
   <header>
     <div>
-      <h1>학교생활기록부 교차 점검 시스템 <span style="font-size:0.85rem; font-weight:500; color:#93c5fd;">v3.92</span></h1>
+      <h1>학교생활기록부 교차 점검 시스템 <span style="font-size:0.85rem; font-weight:500; color:#93c5fd;">v3.93</span></h1>
       <div class="status-bar">
         <span id="dbDot" class="dot"></span>
         <span id="dbStatusText">Supabase 연결 확인 중...</span>
@@ -1235,6 +1235,28 @@
           <p>• 업로드 후 하단 대기 목록을 확인한 뒤 상단 <strong>[누적 전송 (기존 자료 유지 · 기본)]</strong> 또는 <strong>[초기화 후 전송]</strong>을 눌러 DB에 반영하세요.</p>
         </div>
         <div id="t4ElectiveSummaryBox" style="display:none; margin-top:12px; padding:12px 14px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; font-size:0.88rem;"></div>
+      </div>
+
+      <div class="card" style="border-left: 4px solid var(--success);">
+        <div class="card-title">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span>6) 스마트 입력 기능 (생기부 Ⅱ 점검용 - 3개 시트 자동 매칭)</span>
+            <span class="help-text" id="t4Sg2StatusText" style="margin-top:0;">통합문서 2 형식(3개 시트) 엑셀 파일을 선택하면 입력주체 및 반별 1·2·3검 교사를 자동 결합합니다.</span>
+          </div>
+          <div class="control-bar" style="gap:8px;">
+            <input type="file" id="t4Sg2FileInput" accept=".xlsx,.xls" style="display:none;" onchange="t4HandleSg2Excel(event)" />
+            <button type="button" class="btn btn-success" onclick="document.getElementById('t4Sg2FileInput').click()">생기부 Ⅱ 엑셀 파일 선택 (.xlsx)</button>
+            <button type="button" class="btn btn-outline" id="t4Sg2SyncNamesBtn" onclick="t4SyncElectiveStudentNames()" style="display:none;">학생 명단("내부 테이블4") 동기화</button>
+          </div>
+        </div>
+        <div style="font-size:0.86rem; color:var(--secondary); line-height:1.6;">
+          <p>• <strong>필수 3개 시트 구성 (통합문서 2 형식):</strong></p>
+          <p style="padding-left:12px;">① <strong>1번째 시트 (학생 선택과목 현황):</strong> <code>학번</code>, <code>이름(선택)</code>, 선택군 컬럼(<code>A~Z</code>)<br/>
+             ② <strong>2번째 시트 (선택과목 담당교사):</strong> <code>선택군</code>, <code>과목명</code>, <code>입력주체교사</code><br/>
+             ③ <strong>3번째 시트 (학급별 검수교사 배정표):</strong> 반 구분(예: <code>1반</code>, <code>2반</code> 또는 <code>1</code>, <code>2</code>), <code>1검교사</code>, <code>2검교사</code>, <code>3검교사</code></p>
+          <p>• <strong>자동 매칭 로직:</strong> 1·2번째 시트로 <strong>입력주체교사–학생</strong>을 매칭하고, 학생 학번에서 학급(예: <code>20101</code> → <code>1반</code>)을 추출하여 3번째 시트의 <strong>1·2·3검교사</strong>를 학급별로 자동 결합합니다.</p>
+        </div>
+        <div id="t4Sg2SummaryBox" style="display:none; margin-top:12px; padding:12px 14px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; font-size:0.88rem;"></div>
       </div>
 
       <div class="card">
@@ -5103,6 +5125,234 @@ function openStoredCommentPopup(idx) {
         );
       } catch (err) {
         console.error('선택과목 엑셀 처리 오류:', err);
+        alert('엑셀 파일을 읽는 중 오류가 발생했습니다: ' + err.message);
+      } finally {
+        event.target.value = '';
+      }
+    }
+
+    /*************************************************************************
+     * 6) 스마트 입력 기능 (생기부 Ⅱ 점검용 - 통합문서 2 형식 3개 시트 매칭)
+     *************************************************************************/
+    function t4ParseClassNumberFromLabel(rawLabel) {
+      const s = String(rawLabel ?? '').trim();
+      if (!s) return null;
+      const m = s.match(/(\d+)\s*반/);
+      if (m) return parseInt(m[1], 10);
+      const digits = s.replace(/\D/g, '');
+      if (digits) return parseInt(digits, 10);
+      return null;
+    }
+
+    async function t4HandleSg2Excel(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      if (typeof XLSX === 'undefined') {
+        alert('엑셀 분석 라이브러리(SheetJS)가 로드되지 않았습니다. 인터넷 연결 상태를 확인해 주세요.');
+        event.target.value = '';
+        return;
+      }
+
+      try {
+        const buffer = await file.arrayBuffer();
+        const workbook = XLSX.read(buffer, { type: 'array' });
+
+        if (!workbook.SheetNames || workbook.SheetNames.length < 3) {
+          alert('생기부 Ⅱ 점검용 엑셀 파일은 최소 3개의 시트(학생 선택과목 현황 / 선택과목 담당교사 / 학급별 1·2·3검교사)가 필요합니다.');
+          return;
+        }
+
+        const studentSheetName = workbook.SheetNames[0];
+        const courseSheetName = workbook.SheetNames[1];
+        const classCheckerSheetName = workbook.SheetNames[2];
+
+        const studentSheetRows = XLSX.utils.sheet_to_json(workbook.Sheets[studentSheetName], { defval: '' });
+        const courseSheetRows = XLSX.utils.sheet_to_json(workbook.Sheets[courseSheetName], { defval: '' });
+        const classCheckerRows = XLSX.utils.sheet_to_json(workbook.Sheets[classCheckerSheetName], { defval: '' });
+
+        if (!studentSheetRows.length || !courseSheetRows.length || !classCheckerRows.length) {
+          alert('3개 시트 중 비어 있는 시트가 있습니다. 파일 내용을 확인해 주세요.');
+          return;
+        }
+
+        // 1) 2번째 시트: 선택과목 담당교사 인덱싱 (key = "선택군||원본과목명")
+        const courseMap = new Map();
+        courseSheetRows.forEach((row) => {
+          const grp = String(row['선택군'] ?? '').trim();
+          const rawSubj = String(row['과목명'] ?? '').trim();
+          if (!grp || !rawSubj) return;
+
+          courseMap.set(`${grp}||${rawSubj}`, {
+            group: grp,
+            rawSubject: rawSubj,
+            officialSubject: t4CleanOfficialSubjectName(rawSubj),
+            mainT: normalizeTeacherString(row['입력주체교사'] ?? row['입력주체 교사'] ?? '')
+          });
+        });
+
+        // 2) 3번째 시트: 학급별 1·2·3검교사 배정표 인덱싱 (key = 학급 번호 정수)
+        const classCheckerMap = new Map();
+        const checkerHeaders = Object.keys(classCheckerRows[0]).map(h => String(h).trim());
+        const classColKey = checkerHeaders.find(h => h.includes('반') || h.includes('학급') || h.startsWith('__EMPTY') || h.startsWith('Unnamed')) || checkerHeaders[0];
+
+        classCheckerRows.forEach((row) => {
+          const clsNum = t4ParseClassNumberFromLabel(row[classColKey]);
+          if (!clsNum || isNaN(clsNum)) return;
+
+          classCheckerMap.set(clsNum, {
+            c1: String(row['1검교사'] ?? row['1검 교사'] ?? '').trim(),
+            c2: String(row['2검교사'] ?? row['2검 교사'] ?? '').trim(),
+            c3: String(row['3검교사'] ?? row['3검 교사'] ?? '').trim()
+          });
+        });
+
+        if (classCheckerMap.size === 0) {
+          alert('3번째 시트에서 학급별 1·2·3검교사 정보를 인식하지 못했습니다. (예: 1반, 2반 ... / 1검교사 / 2검교사 / 3검교사)');
+          return;
+        }
+
+        // 3) 1번째 시트: 선택군 컬럼(A, B, C, D, E 등 단일 영문 대문자 컬럼) 자동 추출
+        const studentHeaders = Object.keys(studentSheetRows[0]).map(h => String(h).trim());
+        const groupCols = studentHeaders.filter(h => /^[A-Z]$/.test(h));
+
+        if (groupCols.length === 0) {
+          alert('1번째 시트(학생 선택과목 현황)에서 선택군 컬럼(A, B, C 등)을 찾지 못했습니다.');
+          return;
+        }
+
+        const rowMap = new Map(t4DraftTable1.map(r => [`${r['과목명']}||${r['학번']}`, r]));
+        const extractedStudents = [];
+        const seenStudentIds = new Set();
+        const unmatchedCourseItems = [];
+        const unmatchedClassItems = [];
+        const addedSubjectsByGrade = { 1: new Set(), 2: new Set(), 3: new Set() };
+        let matchedCount = 0;
+
+        studentSheetRows.forEach((sRow) => {
+          const sid = t4NormalizeStudentId(sRow['학번']);
+          if (!sid) return;
+
+          const sname = String(sRow['이름'] ?? sRow['성명'] ?? sRow['학생명'] ?? '').trim();
+          if (!seenStudentIds.has(sid)) {
+            seenStudentIds.add(sid);
+            if (sname) {
+              extractedStudents.push({ '학번': sid, '성명': sname });
+            }
+          }
+
+          // 학번에서 학급 번호 추출 (예: 20101 -> 01 -> 1)
+          const clsNum = sid.length >= 3 ? parseInt(sid.slice(1, 3), 10) : NaN;
+          const checkers = classCheckerMap.get(clsNum);
+
+          groupCols.forEach((grp) => {
+            const rawCellSubj = String(sRow[grp] ?? '').trim();
+            if (!rawCellSubj || rawCellSubj === '-' || rawCellSubj === '없음') return;
+
+            const courseInfo = courseMap.get(`${grp}||${rawCellSubj}`);
+            if (!courseInfo) {
+              unmatchedCourseItems.push(`${sid} - ${grp}군 [${rawCellSubj}]`);
+              return;
+            }
+            if (!checkers) {
+              unmatchedClassItems.push(`${sid} (${isNaN(clsNum) ? '?' : clsNum}반)`);
+              return;
+            }
+
+            const officialSubj = courseInfo.officialSubject;
+            rowMap.set(`${officialSubj}||${sid}`, {
+              '과목명': officialSubj,
+              '학번': sid,
+              '입력주체교사': courseInfo.mainT,
+              '1검교사': checkers.c1,
+              '2검교사': checkers.c2,
+              '3검교사': checkers.c3
+            });
+
+            const gNum = parseInt(sid[0], 10);
+            if ([1, 2, 3].includes(gNum)) {
+              addedSubjectsByGrade[gNum].add(officialSubj);
+            }
+            matchedCount++;
+          });
+        });
+
+        if (matchedCount === 0) {
+          alert('매칭된 수강 내역이 0건입니다. 시트 구성을 확인해 주세요.');
+          return;
+        }
+
+        // 4) 학년별 과목 버블 및 대기 목록(t4DraftTable1) 갱신
+        [1, 2, 3].forEach(g => {
+          addedSubjectsByGrade[g].forEach(sub => {
+            if (!t4Subjects[g].includes(sub)) {
+              t4Subjects[g].push(sub);
+            }
+          });
+          t4Subjects[g].sort(koCollator.compare);
+        });
+        renderT4Bubbles();
+
+        t4DraftTable1 = Array.from(rowMap.values());
+        t4ElectiveImportedFlag = true;
+        t4ElectiveParsedStudents = extractedStudents;
+        renderT4Preview();
+
+        // 5) 결과 요약 UI 표시
+        document.getElementById('t4Sg2StatusText').textContent = `파일 적용 완료: ${file.name} (${matchedCount.toLocaleString()}건 매칭)`;
+
+        const syncBtn = document.getElementById('t4Sg2SyncNamesBtn');
+        if (extractedStudents.length > 0) {
+          syncBtn.style.display = 'inline-block';
+          syncBtn.textContent = `학생 명단("내부 테이블4") 동기화 (${extractedStudents.length}명)`;
+        } else {
+          syncBtn.style.display = 'none';
+        }
+
+        const uniqueOfficialSubjs = Array.from(new Set(
+          Array.from(courseMap.values()).map(c => c.officialSubject)
+        )).sort(koCollator.compare);
+
+        const summaryBox = document.getElementById('t4Sg2SummaryBox');
+        summaryBox.style.display = 'block';
+
+        let warnHtml = '';
+        if (unmatchedCourseItems.length > 0) {
+          const sample = unmatchedCourseItems.slice(0, 6).map(escapeHtml).join(', ');
+          warnHtml += `<div style="color:var(--danger); margin-top:6px;">⚠️ <strong>과목/담당교사 미매칭 (${unmatchedCourseItems.length}건):</strong> ${sample}${unmatchedCourseItems.length > 6 ? ' 외 ' + (unmatchedCourseItems.length - 6) + '건' : ''}</div>`;
+        }
+        if (unmatchedClassItems.length > 0) {
+          const sampleCls = Array.from(new Set(unmatchedClassItems)).slice(0, 6).map(escapeHtml).join(', ');
+          warnHtml += `<div style="color:var(--danger); margin-top:6px;">⚠️ <strong>학급 검수교사 미매칭 (${unmatchedClassItems.length}건):</strong> ${sampleCls}</div>`;
+        }
+
+        summaryBox.innerHTML = `
+          <div style="display:flex; flex-wrap:wrap; gap:14px; align-items:center;">
+            <span>📄 <strong>인식 시트:</strong> ${escapeHtml(studentSheetName)} (${seenStudentIds.size}명) + ${escapeHtml(courseSheetName)} (${courseMap.size}개 분반) + ${escapeHtml(classCheckerSheetName)} (${classCheckerMap.size}개 학급)</span>
+            <span>✅ <strong>변환 완료:</strong> <strong style="color:var(--success);">${matchedCount.toLocaleString()}건</strong> (정식 과목 ${uniqueOfficialSubjs.length}종)</span>
+          </div>
+          <div style="margin-top:6px; color:var(--muted);">
+            <strong>적용된 정식 과목명 목록:</strong> ${uniqueOfficialSubjs.map(escapeHtml).join(', ')}
+          </div>
+          ${warnHtml}
+        `;
+
+        alert(
+          `생기부 Ⅱ 점검용 스마트 입력 완료!
+` +
+          `• 학생 수: ${seenStudentIds.size}명 (선택군: ${groupCols.join(', ')})
+` +
+          `• 학급별 검수교사 배정표: ${classCheckerMap.size}개 학급 인식
+` +
+          `• 생성된 기초자료: ${matchedCount.toLocaleString()}건 (정식 과목 ${uniqueOfficialSubjs.length}종)
+` +
+          `• 과목 미매칭: ${unmatchedCourseItems.length}건 / 학급 미매칭: ${unmatchedClassItems.length}건
+
+` +
+          `하단 미리보기 확인 후 상단의 [누적 전송 (기존 자료 유지 · 기본)] 버튼을 눌러 Supabase에 저장해 주세요.`
+        );
+      } catch (err) {
+        console.error('생기부 Ⅱ 엑셀 처리 오류:', err);
         alert('엑셀 파일을 읽는 중 오류가 발생했습니다: ' + err.message);
       } finally {
         event.target.value = '';
